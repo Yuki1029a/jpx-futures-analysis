@@ -2,7 +2,8 @@
 
 用途: 立会内取引高（VoOA）と立会外（Vo − VoOA）の内訳、清算値・理論価格・IV を IV モニター等で使う。
 保存先: R2 jquants/op225/YYYYMMDD.parquet、ローカル cache/jquants/op225/YYYYMMDD.parquet
-列: date, cm('YYMM'), option_type('PUT'/'CALL'), strike(int), vo, vooa, vo_off, oi, settle, theo, iv, basevol, underpx, ir, ltd, sqd, code
+列: date, cm('YYMM'), option_type('PUT'/'CALL'), strike(int), vo, vooa, vo_off, oi, settle, theo, iv, basevol, underpx, ir, ltd, sqd, code,
+    va（売買代金・円、立会内＋立会外、夜間＋日中。2026-12-08 以降の保存分から。それ以前のファイルには無い）
 API キー: 環境変数 JQUANTS_API_KEY → <repo>/.env → ../amova_クオンツファンド解析/.env の順に探す。
 使い方: python scripts/fetch_jquants_options.py [--day YYYYMMDD | --since YYYYMMDD] [--upload] [--force]
 既定: 直近 5 平日のうち未保存の日を取得（J-Quants は翌 03:00 頃更新）。
@@ -68,13 +69,17 @@ def fetch_day(day: str, key: str) -> pd.DataFrame | None:
         "strike": pd.to_numeric(df.Strike, errors="coerce").astype("Int64"), "vo": pd.to_numeric(df.Vo, errors="coerce"), "vooa": pd.to_numeric(df.VoOA, errors="coerce"),
         "oi": pd.to_numeric(df.OI, errors="coerce"), "settle": pd.to_numeric(df.Settle, errors="coerce"), "theo": pd.to_numeric(df.Theo, errors="coerce"),
         "iv": pd.to_numeric(df.IV, errors="coerce"), "basevol": pd.to_numeric(df.BaseVol, errors="coerce"), "underpx": pd.to_numeric(df.UnderPx, errors="coerce"),
-        "ir": pd.to_numeric(df.IR, errors="coerce"), "ltd": df.LTD, "sqd": df.SQD, "code": df.Code})
+        "ir": pd.to_numeric(df.IR, errors="coerce"), "ltd": df.LTD, "sqd": df.SQD, "code": df.Code,
+        "va": pd.to_numeric(df.Va, errors="coerce")})
     out["vo_off"] = out.vo - out.vooa
     return out.reset_index(drop=True)
 
 
 def stored(day: str, upload: bool) -> bool:
-    if (LOCAL / f"{day}.parquet").exists():
+    p = LOCAL / f"{day}.parquet"
+    if p.exists():
+        if upload and r2_get(f"{R2_PREFIX}/{day}.parquet") is None and r2_put(f"{R2_PREFIX}/{day}.parquet", p.read_bytes()):
+            log.info("%s: ローカル保存分を R2 へ補完", day)
         return True
     return upload and r2_get(f"{R2_PREFIX}/{day}.parquet") is not None
 
@@ -107,7 +112,13 @@ def main() -> int:
             log.info("%s: no data", d); continue
         save(d, df, a.upload); n += 1; log.info("%s: %d rows (vo %d, 立会内 %d)", d, len(df), int(df.vo.sum()), int(df.vooa.sum()))
         time.sleep(0.6)  # Standard プランは 120 回/分
-    log.info("done: %d days", n); return 0
+    log.info("done: %d days", n)
+    try:  # 理論ボラ・日経平均終値の日次系列（ボラティリティ画面用）に追記
+        from data.vol_series import update
+        log.info("vol_daily: %d 日（最終 %s）", *update(a.upload))
+    except Exception as e:  # noqa: BLE001
+        log.warning("vol_daily の更新に失敗: %s", e)
+    return 0
 
 
 if __name__ == "__main__":
