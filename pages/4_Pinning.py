@@ -17,6 +17,7 @@ from plotly.subplots import make_subplots
 
 from data import jquants_options as jq
 from data import pinning as pn
+from ui import pinning_section as sec
 
 st.set_page_config(page_title="満期ピンニング", layout="wide")
 _COL = {"call": "#2a78d6", "put": "#eb6834", "with": "#2a78d6", "without": "#888780"}
@@ -146,8 +147,9 @@ def _nikkei_tab(E: float) -> None:
     st.markdown(f"**行使価格 ±{band:g} 円で SQ を迎える確率（%、建玉 100 枚以上の上位 10）**")
     st.dataframe(pr.style.format({"行使価格": "{:,.0f}", "建玉（C＋P）": "{:,.0f}", "ヘッジ需要あり": "{:.1f}", "なし": "{:.1f}",
                                   "差（pt）": "{:+.1f}"}), hide_index=True, use_container_width=True)
-    st.caption("日経平均の SQ は、SQ 日の構成銘柄の始値から算出されます。満期直前まで連続でヘッジできるという前提は、"
-               "前日の夜間取引の終了から寄付までの間は成り立ちません。結果は前提（比率・価格弾性）に対する感応度として読んでください。")
+    st.caption("日経平均の SQ は、SQ 日の構成銘柄の始値（寄付の一回の板寄せ）から算出されます。満期限月の先物・オプションの取引は前営業日の日中立会で終わり、"
+               "その後のヘッジは翌限月の先物（夜間立会と、08:45 からの日中立会）でしか行えず、06:00〜08:45 は取引がありません。"
+               "満期直前まで連続でヘッジできるという前提は成り立たないため、結果は前提（比率・価格弾性）に対する感応度として読んでください。")
 
 
 def _single_tab(E_default: float) -> None:
@@ -176,7 +178,7 @@ def _single_tab(E_default: float) -> None:
 
 
 def main() -> None:
-    st.title("満期ピンニング（日経225オプション）")
+    st.title("満期ピンニング")
     st.sidebar.title("満期ピンニング")
     e_pct = st.sidebar.number_input("価格弾性：先物（ラージ換算）1,000枚の売買で日経平均が動く幅（%）", value=0.05, step=0.01,
                                     min_value=0.0, format="%.3f",
@@ -187,10 +189,14 @@ def main() -> None:
         st.rerun()
     st.caption(f"Avellaneda & Lipkin (2003) 型のモデルを日経225オプションの建玉に当てはめた試算です。参考: [解説記事]({_REF_URL})")
 
-    t1, t2 = st.tabs(["日経225（実際の建玉）", "単一行使価格の試算"])
+    t1, t2, t3, t4 = st.tabs(["日経225（これからの SQ）", "満期済み SQ の検証", "米国 0DTE（SPX）", "単一行使価格の試算"])
     with t1:
         _nikkei_tab(E)
     with t2:
+        sec.expired_tab(E)
+    with t3:
+        sec.us_tab()
+    with t4:
         _single_tab(E)
 
     with st.expander("式と定義"):
